@@ -9,6 +9,7 @@ import { HydratedDocument, Model, Schema, Types } from 'mongoose';
 
 export interface TUserCreate {
   appleId?: Types.ObjectId;
+  firebaseUid?: string;
   email: string;
   password: string;
   role: USER_ROLE_INTERFACE;

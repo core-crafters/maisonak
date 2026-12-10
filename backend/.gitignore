@@ -14,7 +14,6 @@ Thumbs.db 
 *.log
 *.bak
 *.vscode/
-.vscode/
 *.idea/
 .idea/ 
 
@@ -64,7 +63,6 @@ npm-debug.log* 
 
 # Ignore virtual environment
 venv/
-.env
 .vercel
 .vercel
 /public/uploads

@@ -10,7 +10,13 @@ import { INotification } from "./app/modules/notifications/notifications.interfa
 import Notification from "./app/modules/notifications/notifications.model";
 import firebaseAdmin from "./app/utils/firebase";
 import { User } from "./app/modules/user/user.models";
-import { isBlockedEitherWay } from "./app/modules/Block/block.service";
+import {
+  blockServices,
+  getBlockState,
+  isBlockedEitherWay,
+} from "./app/modules/Block/block.service";
+import { USER_ROLE } from "./app/modules/user/user.constants";
+import { maskObjectionableContent } from "./app/utils/contentFilter";
 
 const isValidId = (id: string) => mongoose.Types.ObjectId.isValid(id);
 
@@ -151,10 +157,13 @@ export default function initSocket(ioInstance: Server) {
         }
 
         // Save message
+        const filteredText = typeof text === 'string'
+          ? maskObjectionableContent(text)
+          : '';
         const message = await Message.create({
           chatId,
           sender: userId,
-          text: text || "",
+          text: filteredText,
           file: file || [],
         });
 
@@ -244,6 +253,110 @@ export default function initSocket(ioInstance: Server) {
     });
 
     // =====================
+    // Block / unblock a user (same rules as the REST /block endpoints)
+    // =====================
+    type BlockAck = (response: {
+      success: boolean;
+      message: string;
+      data?: unknown;
+    }) => void;
+
+    const replyBlock = (
+      ack: unknown,
+      event: string,
+      response: { success: boolean; message: string; data?: unknown },
+    ) => {
+      if (typeof ack === "function") {
+        (ack as BlockAck)(response);
+      } else if (!response.success) {
+        socket.emit("error", { message: response.message });
+      } else {
+        socket.emit(event, response);
+      }
+    };
+
+    const canBlock = () =>
+      socket.user.role === USER_ROLE.CLIENT ||
+      socket.user.role === USER_ROLE.GUARD;
+
+    const toBlockError = (err: unknown) => {
+      if (err instanceof AppError) return err.message;
+      console.error("block socket error:", err);
+      return "Internal server error";
+    };
+
+    socket.on("blockUser", async (payload, ack) => {
+      const targetId = payload?.userId;
+      if (!canBlock()) {
+        return replyBlock(ack, "userBlocked", {
+          success: false,
+          message: "You are not authorized",
+        });
+      }
+      try {
+        await blockServices.blockUser(userId, targetId);
+        const data = await emitBlockStatusChange(userId, targetId);
+        replyBlock(ack, "userBlocked", {
+          success: true,
+          message: "User blocked successfully",
+          data,
+        });
+      } catch (err) {
+        replyBlock(ack, "userBlocked", {
+          success: false,
+          message: toBlockError(err),
+        });
+      }
+    });
+
+    socket.on("unblockUser", async (payload, ack) => {
+      const targetId = payload?.userId;
+      if (!canBlock()) {
+        return replyBlock(ack, "userUnblocked", {
+          success: false,
+          message: "You are not authorized",
+        });
+      }
+      try {
+        await blockServices.unblockUser(userId, targetId);
+        const data = await emitBlockStatusChange(userId, targetId);
+        replyBlock(ack, "userUnblocked", {
+          success: true,
+          message: "User unblocked successfully",
+          data,
+        });
+      } catch (err) {
+        replyBlock(ack, "userUnblocked", {
+          success: false,
+          message: toBlockError(err),
+        });
+      }
+    });
+
+    socket.on("getBlockStatus", async (payload, ack) => {
+      const targetId = payload?.userId;
+      if (!isValidId(targetId)) {
+        return replyBlock(ack, "blockStatus", {
+          success: false,
+          message: "Invalid user id",
+        });
+      }
+      try {
+        const state = await getBlockState(userId, targetId);
+        replyBlock(ack, "blockStatus", {
+          success: true,
+          message: "Block status fetched successfully",
+          data: { userId: targetId, ...state },
+        });
+      } catch (err) {
+        replyBlock(ack, "blockStatus", {
+          success: false,
+          message: toBlockError(err),
+        });
+      }
+    });
+
+    // =====================
     // Disconnect
     // =====================
     socket.on("disconnect", () => {
@@ -269,6 +382,39 @@ export default function initSocket(ioInstance: Server) {
     });
   });
 }
+
+
+// =====================
+// Block status change
+// =====================
+// Tells every device of both users that the block state between them changed,
+// so open chat screens can disable or re-enable the input right away.
+// Returns the state as seen by the user who blocked / unblocked.
+export const emitBlockStatusChange = async (actorId: string, targetId: string) => {
+  const [actorState, targetState, chat] = await Promise.all([
+    getBlockState(actorId, targetId),
+    getBlockState(targetId, actorId),
+    Chat.findOne({
+      isGroupChat: false,
+      participants: { $all: [actorId, targetId] },
+    }).select("_id"),
+  ]);
+  const chatId = chat?._id.toString() || null;
+
+  const actorPayload = { chatId, userId: targetId, ...actorState };
+  const targetPayload = { chatId, userId: actorId, ...targetState };
+
+  if (io) {
+    connectedUsers.get(actorId)?.socketIDs.forEach((sid) =>
+      io.to(sid).emit("blockStatusChanged", actorPayload),
+    );
+    connectedUsers.get(targetId)?.socketIDs.forEach((sid) =>
+      io.to(sid).emit("blockStatusChanged", targetPayload),
+    );
+  }
+
+  return actorPayload;
+};
 
 
 // =====================
@@ -383,7 +529,7 @@ export const emergencyServicerNotification = async (nearbyUsers: any[], sosServi
 
     for (const socketId of connected.socketIDs) {
       io.to(socketId).emit('emergencyServiceNotification', {
-        message: 'New emergency service nearby!',
+        message: 'Ad-hoc verzoek ontvangen',
         data: getServiceDetails,
       });
     }

@@ -52,6 +52,8 @@ export default {
   
   otp_jwt_secret: process.env.OTP_JWT_SECRET,
   otp_token_expire_time: process.env.OTP_TOKEN_EXPIRE_TIME,
+  app_reviewer_email: process.env.APP_REVIEWER_EMAIL,
+  app_reviewer_otp: process.env.APP_REVIEWER_OTP,
 
   nodemailer_host_email: process.env.NODEMAILER_HOST_EMAIL,
   nodemailer_host_pass: process.env.NODEMAILER_HOST_PASS,

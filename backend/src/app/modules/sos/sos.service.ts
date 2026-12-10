@@ -12,20 +12,21 @@ import { isBlockedEitherWay } from "../Block/block.service";
 const adminCreateSOS = async (payload: ISOS) => {
     const sos = await SOS.create(payload);
     if (!sos) {
-        throw new AppError(500, "Failed to create SOS service");
+        throw new AppError(500, "Failed to create ad-hoc request type");
     }
     return sos;
 }
 const adminUpdateSOS = async (sosId: string, payload: ISOS) => {
     const sos = await SOS.findByIdAndUpdate(sosId, payload, { new: true });
     if (!sos) {
-        throw new AppError(500, "Failed to update SOS service");
+        throw new AppError(500, "Failed to update ad-hoc request type");
     }
     return sos;
 }
 const getSOSList = async () => {
     const sosList = await SOS.find();
-    return sosList;
+    const emergencyCategoryPattern = /medisch|medical|ambulance|brandweer|fire|politie|police|hartaanval|heart attack|eerste hulp|first aid/i;
+    return sosList.filter((item) => !emergencyCategoryPattern.test(item.title));
 }
 
 
@@ -37,17 +38,17 @@ const createEmergencyService = async (clientId: string, payload: any) => {
     });
     const sosCheck = await SOS.findById(payload.sosId);
     if (!sosCheck) {
-        throw new AppError(httpStatus.BAD_REQUEST, "Invalid SOS type");
+        throw new AppError(httpStatus.BAD_REQUEST, "Invalid ad-hoc request type");
     }
     if (checkRunningService) {
-        throw new AppError(httpStatus.BAD_REQUEST, "You already have a running emergency service");
+        throw new AppError(httpStatus.BAD_REQUEST, "You already have an active ad-hoc request");
     }
     const sosService = await EmergencyService.create({
         ...payload,
         clientId
     });
     if (!sosService) {
-        throw new AppError(500, "Failed to create emergency service");
+        throw new AppError(500, "Failed to create ad-hoc request");
     }
 
     const { coordinates } = sosService.location.location; // [lng, lat]
@@ -83,7 +84,7 @@ const guardJoinEmergencyService = async (guardId: string, serviceId: string) => 
         throw new AppError(httpStatus.NOT_FOUND, "Service not found");
     }
     if (await isBlockedEitherWay(guardId, emergencyService.clientId.toString())) {
-        throw new AppError(httpStatus.FORBIDDEN, "You cannot join an SOS request for a blocked user");
+        throw new AppError(httpStatus.FORBIDDEN, "You cannot join an ad-hoc request for a blocked user");
     }
 
     // Atomic update: add guard only if not already present and less than 2 guards
@@ -105,7 +106,7 @@ const guardJoinEmergencyService = async (guardId: string, serviceId: string) => 
         if (service.guardIds.includes(guardId as any)) {
             throw new AppError(httpStatus.BAD_REQUEST, "Guard has already joined this service");
         } else if (service.guardIds.length >= 2) {
-            throw new AppError(httpStatus.BAD_REQUEST, "Emergency service already has 2 guards");
+            throw new AppError(httpStatus.BAD_REQUEST, "This ad-hoc request already has 2 guards");
         }
         throw new AppError(httpStatus.INTERNAL_SERVER_ERROR, "Failed to join service");
     }

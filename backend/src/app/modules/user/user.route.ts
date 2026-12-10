@@ -66,7 +66,7 @@ userRoutes
   .get('/check-verified', userController.checkVerifiedStatus)
   .delete(
     '/delete-my-account',
-    auth(USER_ROLE.GUARD, USER_ROLE.CLIENT),
+    authForCompleteProfile(USER_ROLE.GUARD, USER_ROLE.CLIENT),
     userController.deleteMyAccount,
   )
 userRoutes.get(

@@ -15,6 +15,10 @@ const userSchema = new Schema<TUser>(
       unique: true,
       sparse: true,
     },
+    firebaseUid: {
+      type: String,
+      sparse: true,
+    },
     email: {
       type: String,
       required: true,

@@ -1,5 +1,4 @@
-
-import colors from 'colors';
+﻿import colors from 'colors';
 import { createServer, Server } from 'http';
 import mongoose from 'mongoose';
 import { Server as SocketIoServer } from 'socket.io';
@@ -29,13 +28,15 @@ async function main() {
   try {
     // Connect to database
     await mongoose.connect(config.database_url as string);
-    console.log(colors.green('✅ Database connected successfully').bold);
+    console.log(colors.green('âœ… Database connected successfully').bold);
+    // Ensure the configured admin exists before accepting requests
+    await createDefaultAdmin();
     // Enable query logging in development
     mongoose.set('debug', process.env.NODE_ENV === 'development');
     // Start Express API server
     server = app.listen(config.port, () => {
       console.log(
-        colors.green(`🚀 API Server running at ${config.ip}:${config.port}`).bold
+        colors.green(`ðŸš€ API Server running at ${config.ip}:${config.port}`).bold
       );
 
     });
@@ -43,7 +44,7 @@ async function main() {
     // Start Socket.IO server on separate port
     socketServer.listen(config.socket_port, () => {
       console.log(
-        colors.yellow(`⚡ Socket.IO Server running at ${config.ip}:${config.socket_port}`).bold
+        colors.yellow(`âš¡ Socket.IO Server running at ${config.ip}:${config.socket_port}`).bold
       );
 
     });
@@ -51,23 +52,21 @@ async function main() {
     // Initialize socket events
     socketIO(IO);
     globalThis.io = IO;
-    createDefaultAdmin()
-
   } catch (error: any) {
-    console.error('❌ Server start error:', error);
+    console.error('âŒ Server start error:', error);
     process.exit(1);
   }
 }
 
 // ================= Graceful Shutdown =================
 process.on('unhandledRejection', (err: any) => {
-  console.error('⚠️ Unhandled Rejection', err);
+  console.error('âš ï¸ Unhandled Rejection', err);
   if (server) server.close(() => process.exit(1));
   process.exit(1);
 });
 
 process.on('uncaughtException', (err: any) => {
-  console.error('⚠️ Uncaught Exception', err);
+  console.error('âš ï¸ Uncaught Exception', err);
   process.exit(1);
 });
 main();
