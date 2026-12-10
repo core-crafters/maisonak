@@ -2,7 +2,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import httpStatus from 'http-status';
 import AppError from '../../error/AppError';
-import { DeleteAccountPayload, IAppleAuthPayload, IUserValidationForApple, IUserValidationForGoogle, TUser, TUserCreate } from './user.interface';
+import { IAppleAuthPayload, IUserValidationForApple, IUserValidationForGoogle, TUser, TUserCreate } from './user.interface';
 import { User } from './user.models';
 import { Block } from '../Block/block.model';
 import config from '../../config';
@@ -19,6 +19,17 @@ import { generateAndReturnTokens, verifyAppleToken, verifyGoogleToken } from '..
 import { walletService } from '../Finance/Wallet/wallet.service';
 import { LOGIN_WITH } from '../auth/auth.constant';
 import { guardServiceService } from '../guardService/guardService.service';
+import { filterUserTextFields, maskObjectionableContent } from '../../utils/contentFilter';
+import Service from '../Service/service.model';
+import { SERVICE_STATUS } from '../Service/service.constant';
+import { EmergencyService } from '../sos/sosService.model';
+import { Withdraw } from '../Finance/Wallet/withdraw.model';
+import Otp from '../otp/otp.model';
+import bcrypt from 'bcrypt';
+import { randomBytes } from 'crypto';
+import { rm } from 'fs/promises';
+import path from 'path';
+import firebaseAdmin from '../../utils/firebase';
 
 export type IFilter = {
   searchTerm?: string;
@@ -73,13 +84,22 @@ const createUserToken = async (payload: TUserCreate) => {
   }
 
   // Send OTP email
-  await otpSendEmail({
-    sentTo: email,
-    subject: 'Your one-time OTP for email verification',
-    name: 'N/A',
-    otp,
-    expiredAt,
-  });
+  const configuredReviewerEmail = config.app_reviewer_email?.trim().toLowerCase();
+  const configuredReviewerOtp = config.app_reviewer_otp?.trim();
+  const isReviewerAccount = Boolean(
+    configuredReviewerEmail &&
+    configuredReviewerOtp &&
+    email.trim().toLowerCase() === configuredReviewerEmail,
+  );
+  if (!isReviewerAccount) {
+    await otpSendEmail({
+      sentTo: email,
+      subject: 'Your one-time OTP for email verification',
+      name: 'N/A',
+      otp,
+      expiredAt,
+    });
+  }
 
 
 
@@ -122,7 +142,15 @@ const otpVerifyAndCreateUser = async ({
   const { password, email, role, fullName } = decodeData as any;
   console.log('decodeData', decodeData);
   // Check OTP match
-  const isOtpValid = await otpServices.otpMatch(email, otp);
+  const reviewerEmail = config.app_reviewer_email?.trim().toLowerCase();
+  const reviewerOtp = config.app_reviewer_otp?.trim();
+  const isReviewerOtp = Boolean(
+    reviewerEmail &&
+    reviewerOtp &&
+    email.trim().toLowerCase() === reviewerEmail &&
+    otp === reviewerOtp,
+  );
+  const isOtpValid = isReviewerOtp || await otpServices.otpMatch(email, otp);
 
   if (!isOtpValid) {
     throw new AppError(httpStatus.BAD_REQUEST, 'Invalid OTP');
@@ -204,7 +232,8 @@ const createUserWithGoogle = async (payload: IUserValidationForGoogle) => {
 
     userData = {
       email,
-      fullName: googleUser.name,
+      firebaseUid: googleUser.googleId,
+      fullName: maskObjectionableContent(googleUser.name || ''),
       password: googleUser.googleId,
       role,
       isOrganizationProfile: isOrganizationProfile ?? false,
@@ -217,7 +246,8 @@ const createUserWithGoogle = async (payload: IUserValidationForGoogle) => {
   } else if (role === USER_ROLE.GUARD) {
     userData = {
       email,
-      fullName: googleUser.name,
+      firebaseUid: googleUser.googleId,
+      fullName: maskObjectionableContent(googleUser.name || ''),
       password: googleUser.googleId,
       role,
       hasHourlyRate: false,
@@ -266,8 +296,9 @@ const createUserWithApple = async (payload: IUserValidationForApple) => {
 
     userData = {
       appleId: appleUser.appleId,
+      firebaseUid: appleUser.appleId,
       email: appleUser.email,
-      fullName: appleUser?.name || payload?.fullName || "New User",
+      fullName: maskObjectionableContent(appleUser?.name || payload?.fullName || "New User"),
       password: appleUser.appleId,
       role,
       isOrganizationProfile: isOrganizationProfile ?? false,
@@ -280,8 +311,9 @@ const createUserWithApple = async (payload: IUserValidationForApple) => {
   } else if (role === USER_ROLE.GUARD) {
     userData = {
       appleId: appleUser.appleId,
+      firebaseUid: appleUser.appleId,
       email: appleUser.email,
-      fullName: appleUser?.name || payload?.fullName || "New User",
+      fullName: maskObjectionableContent(appleUser?.name || payload?.fullName || "New User"),
       password: appleUser.appleId,
       role,
       hasHourlyRate: false,
@@ -435,9 +467,10 @@ const getMyProfile = async (id: string, fields?: string) => {
 
 
 const updateMyProfile = async (userId: string, payload: Partial<TUser>) => {
+  const filteredPayload = filterUserTextFields(payload, ['fullName', 'about']);
   const updateProfile = await User.findByIdAndUpdate(
     userId,
-    { $set: payload },
+    { $set: filteredPayload },
     { new: true, runValidators: true }
   );
   if (!updateProfile) {
@@ -446,10 +479,10 @@ const updateMyProfile = async (userId: string, payload: Partial<TUser>) => {
   return updateProfile;
 };
 const updateCompanyProfile = async (userId: string, payload: Partial<TUser>) => {
-  console.log(payload, 'send payload from nadim')
+  const filteredPayload = filterUserTextFields(payload, ['companyName']);
   const updateProfile = await User.findByIdAndUpdate(
     userId,
-    { $set: payload },
+    { $set: filteredPayload },
     { new: true, runValidators: true }
   );
   if (!updateProfile) {
@@ -465,36 +498,144 @@ const getUserByEmail = async (email: string) => {
   return result;
 };
 
-const deleteMyAccount = async (id: string, payload: DeleteAccountPayload) => {
+const deleteUploadedFiles = async (filePaths: Array<string | undefined>) => {
+  const publicRoot = path.resolve(process.cwd(), 'public');
+
+  await Promise.all(
+    filePaths.filter((filePath): filePath is string => Boolean(filePath)).map(async (filePath) => {
+      const relativePath = filePath.replace(/^[/\\]+/, '');
+      if (!relativePath.startsWith('uploads/')) return;
+
+      const absolutePath = path.resolve(publicRoot, relativePath);
+      if (!absolutePath.startsWith(`${publicRoot}${path.sep}`)) return;
+
+      await rm(absolutePath, { force: true });
+    }),
+  );
+};
+
+const deleteMyAccount = async (id: string) => {
   const user: TUser | null = await User.IsUserExistById(id);
 
   if (!user) {
     throw new AppError(httpStatus.NOT_FOUND, 'User not found');
   }
 
-  if (user?.isDeleted) {
-    throw new AppError(httpStatus.FORBIDDEN, 'This user is deleted');
+  const [activeService, activeAdHocRequest, pendingWithdrawal] = await Promise.all([
+    Service.exists({
+      $or: [{ clientId: id }, { guardId: id }],
+      status: SERVICE_STATUS.START,
+    }),
+    EmergencyService.exists({
+      $or: [{ clientId: id }, { guardIds: id }],
+      status: 'active',
+    }),
+    Withdraw.exists({ userId: id, status: 'pending' }),
+  ]);
+
+  if (activeService || activeAdHocRequest) {
+    throw new AppError(
+      httpStatus.CONFLICT,
+      'Je account kan niet worden verwijderd zolang er een actieve opdracht loopt. Rond de opdracht eerst af of neem contact op met support.',
+    );
   }
 
-  if (!(await User.isPasswordMatched(payload.password, user.password))) {
-    throw new AppError(httpStatus.BAD_REQUEST, 'Password does not match');
+  if (pendingWithdrawal) {
+    throw new AppError(
+      httpStatus.CONFLICT,
+      'Je account kan niet worden verwijderd zolang een uitbetaling in behandeling is. Wacht op de verwerking of neem contact op met support.',
+    );
   }
 
-  const userDeleted = await User.findByIdAndUpdate(
-    id,
-    { isDeleted: true },
-    { new: true },
+  const firebaseUid = user.firebaseUid || user.appleId?.toString();
+  const filesToDelete = [
+    user.profileImage,
+    user.companyProfileImage,
+    ...(user.ndLicenseDocuments || []),
+    ...(user.diplomaDocuments || []),
+    ...(user.companyDocuments || []),
+  ];
+  const anonymizedPassword = await bcrypt.hash(
+    randomBytes(32).toString('hex'),
+    Number(config.bcrypt_salt_rounds || 12),
   );
+  if (firebaseUid) {
+    try {
+      await firebaseAdmin.auth().deleteUser(firebaseUid);
+    } catch (error: any) {
+      if (error?.code !== 'auth/user-not-found') {
+        throw error;
+      }
+    }
+  }
+  await deleteUploadedFiles(filesToDelete);
 
-  if (!userDeleted) {
-    throw new AppError(httpStatus.BAD_REQUEST, 'user deleting failed');
+  const session = await User.db.startSession();
+
+  try {
+    session.startTransaction();
+
+    const userDeleted = await User.findByIdAndUpdate(
+      id,
+      {
+        $set: {
+          isDeleted: true,
+          email: `deleted-${id}@deleted.invalid`,
+          password: anonymizedPassword,
+          passwordChangedAt: new Date(),
+          fullName: '',
+          phone: '',
+          phoneCode: '',
+          profileImage: '',
+          fcmToken: null,
+          companyName: '',
+          companyPhone: '',
+          companyPhoneCode: '',
+          companyEmail: '',
+          companyProfileImage: '',
+          ndLicenseDocuments: [],
+          diplomaDocuments: [],
+          companyDocuments: [],
+          guardServices: [],
+          hourlyRates: [],
+        },
+        $unset: {
+          appleId: 1,
+          firebaseUid: 1,
+          about: 1,
+          bio: 1,
+          address: 1,
+          dob: 1,
+          gender: 1,
+          ndLicenseNumber: 1,
+          yearsOfExperience: 1,
+        },
+      },
+      { new: true, session, runValidators: false },
+    );
+
+    if (!userDeleted) {
+      throw new AppError(httpStatus.BAD_REQUEST, 'Account verwijderen is mislukt');
+    }
+
+    await Promise.all([
+      Block.deleteMany({
+        $or: [{ blockerId: id }, { blockedId: id }],
+      }).session(session),
+      Otp.deleteMany({ sentTo: user.email }).session(session),
+    ]);
+
+    await session.commitTransaction();
+  } catch (error) {
+    if (session.inTransaction()) {
+      await session.abortTransaction();
+    }
+    throw error;
+  } finally {
+    await session.endSession();
   }
 
-  await Block.deleteMany({
-    $or: [{ blockerId: id }, { blockedId: id }],
-  });
-
-  return userDeleted;
+  return null;
 };
 
 const guardCompleteProfile = async (userId: string, payload: Partial<TUser>) => {
@@ -512,7 +653,7 @@ const guardCompleteProfile = async (userId: string, payload: Partial<TUser>) => 
    * generate initial hourlyRates from it
    */
   const updateData: Partial<TUser> = {
-    ...payload,
+    ...filterUserTextFields(payload, ['fullName', 'about']),
     hasCompletedProfile: true,
   };
   if (Array.isArray(payload.guardServices) && payload.guardServices.length > 0) {
@@ -540,9 +681,10 @@ const guardCompleteProfile = async (userId: string, payload: Partial<TUser>) => 
   return completeProfile;
 };
 const clientCompleteProfile = async (userId: string, payload: Partial<TUser>) => {
+  const filteredPayload = filterUserTextFields(payload, ['fullName', 'about', 'companyName']);
   const completeProfile = await User.findByIdAndUpdate(
     userId,
-    { $set: { ...payload, hasCompletedProfile: true } },
+    { $set: { ...filteredPayload, hasCompletedProfile: true } },
     { new: true, runValidators: true }
   );
   if (!completeProfile) {
@@ -551,9 +693,10 @@ const clientCompleteProfile = async (userId: string, payload: Partial<TUser>) =>
   return completeProfile;
 };
 const clientRequestForOrganizationVerification = async (userId: string, payload: Partial<TUser>) => {
+  const filteredPayload = filterUserTextFields(payload, ['companyName']);
   const completeProfile = await User.findByIdAndUpdate(
     userId,
-    { $set: { ...payload, hasCompletedProfile: true, isVerifiedByAdmin: false, isOrganizationProfileCreteRequestFromNew: false, isOrganizationProfile: true } },
+    { $set: { ...filteredPayload, hasCompletedProfile: true, isVerifiedByAdmin: false, isOrganizationProfileCreteRequestFromNew: false, isOrganizationProfile: true } },
     { new: true, runValidators: true }
   );
   if (!completeProfile) {

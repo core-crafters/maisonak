@@ -12,6 +12,7 @@ import { USER_ROLE } from "../user/user.constants";
 import { User } from "../user/user.models";
 import { clientCreateRating } from "./rating.utils";
 import Service from "../Service/service.model";
+import { maskObjectionableContent } from "../../utils/contentFilter";
 
 // const createRating = async (userData: IJwtPayload, payload: IRating) => {
 
@@ -108,7 +109,7 @@ if (!isGuard && !isClient) {
   const raterRole= userData.role;
   const rateeRole= userData.role === USER_ROLE.CLIENT ? USER_ROLE.GUARD : USER_ROLE.CLIENT;
   const rating = payload.rating;
-  const comment = payload.comment || '';
+  const comment = maskObjectionableContent(payload.comment || '');
  
 
   const session = await mongoose.startSession();

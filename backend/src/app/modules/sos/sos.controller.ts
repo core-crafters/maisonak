@@ -17,7 +17,7 @@ const adminCreateSOS = catchAsync(async (req: Request, res: Response) => {
     sendResponse(res, {
         statusCode: httpStatus.CREATED,
         success: true,
-        message: 'Created SOS successfully',
+        message: 'Ad-hoc request type created successfully',
         data: result,
     });
 });
@@ -29,7 +29,7 @@ const adminUpdateSOS = catchAsync(async (req: Request, res: Response) => {
     sendResponse(res, {
         statusCode: httpStatus.OK,
         success: true,
-        message: 'Updated SOS successfully',
+        message: 'Ad-hoc request type updated successfully',
         data: result,
     });
 });
@@ -39,7 +39,7 @@ const getSOSList = catchAsync(async (req: Request, res: Response) => {
     sendResponse(res, {
         statusCode: httpStatus.OK,
         success: true,
-        message: 'Retrieved SOS list successfully',
+        message: 'Ad-hoc request types retrieved successfully',
         data: result,
     });
 });
@@ -56,7 +56,7 @@ const createEmergencyService = catchAsync(async (req: Request, res: Response) =>
     sendResponse(res, {
         statusCode: httpStatus.CREATED,
         success: true,
-        message: 'Created emergency service successfully',
+        message: 'Ad-hoc request created successfully',
         data: result,
     });
 });
@@ -66,7 +66,7 @@ const guardFetchEmergencyService = catchAsync(async (req: Request, res: Response
     sendResponse(res, {
         statusCode: httpStatus.OK,
         success: true,
-        message: 'Fetched emergency service successfully',
+        message: 'Ad-hoc requests fetched successfully',
         data: result,
     });
 });
@@ -76,7 +76,7 @@ const clientFetchEmergencyService = catchAsync(async (req: Request, res: Respons
     sendResponse(res, {
         statusCode: httpStatus.OK,
         success: true,
-        message: 'Fetched emergency service successfully',
+        message: 'Ad-hoc requests fetched successfully',
         data: result,
     });
 });
@@ -86,7 +86,7 @@ const adminFetchEmergencyService = catchAsync(async (req: Request, res: Response
     sendResponse(res, {
         statusCode: httpStatus.OK,
         success: true,
-        message: 'Fetched emergency service successfully',
+        message: 'Ad-hoc requests fetched successfully',
         data: result,
     });
 });
@@ -96,7 +96,7 @@ const guardJoinEmergencyService = catchAsync(async (req: Request, res: Response)
     sendResponse(res, {
         statusCode: httpStatus.CREATED,
         success: true,
-        message: 'Guard joined emergency service successfully',
+        message: 'Guard joined the ad-hoc request successfully',
         data: result,
     });
 });

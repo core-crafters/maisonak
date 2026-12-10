@@ -18,6 +18,12 @@ const app: Application = express();
 // -------------------------
 // Static Files Middleware
 // -------------------------
+app.get('/.well-known/apple-app-site-association', (_req: Request, res: Response) => {
+  res.type('application/json').sendFile(
+    'public/.well-known/apple-app-site-association',
+    { root: process.cwd() },
+  );
+});
 app.use(express.static('public'));
 app.use(
   '/public',

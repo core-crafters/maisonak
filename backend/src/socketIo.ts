@@ -11,6 +11,7 @@ import Notification from "./app/modules/notifications/notifications.model";
 import firebaseAdmin from "./app/utils/firebase";
 import { User } from "./app/modules/user/user.models";
 import { isBlockedEitherWay } from "./app/modules/Block/block.service";
+import { maskObjectionableContent } from "./app/utils/contentFilter";
 
 const isValidId = (id: string) => mongoose.Types.ObjectId.isValid(id);
 
@@ -151,10 +152,13 @@ export default function initSocket(ioInstance: Server) {
         }
 
         // Save message
+        const filteredText = typeof text === 'string'
+          ? maskObjectionableContent(text)
+          : '';
         const message = await Message.create({
           chatId,
           sender: userId,
-          text: text || "",
+          text: filteredText,
           file: file || [],
         });
 
@@ -383,7 +387,7 @@ export const emergencyServicerNotification = async (nearbyUsers: any[], sosServi
 
     for (const socketId of connected.socketIDs) {
       io.to(socketId).emit('emergencyServiceNotification', {
-        message: 'New emergency service nearby!',
+        message: 'Ad-hoc verzoek ontvangen',
         data: getServiceDetails,
       });
     }

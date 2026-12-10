@@ -20,7 +20,7 @@ export const sosSchema = z.object({
 
 const createEmergencyServiceSchema = z.object({
     body: z.object({
-        sosId: z.string({ message: "SOS ID is required" }),
+        sosId: z.string({ message: "Ad-hoc request type ID is required" }),
         guardIds: z.array(z.string()).optional().default([]),
         location: z.object({
             address: z.string(),

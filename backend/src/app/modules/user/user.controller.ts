@@ -138,11 +138,11 @@ const updateMyProfile = catchAsync(async (req: Request, res: Response) => {
 
 
 const deleteMyAccount = catchAsync(async (req: Request, res: Response) => {
-  const result = await userService.deleteMyAccount(req.user?.userId, req.body);
+  const result = await userService.deleteMyAccount(req.user?.userId);
   sendResponse(res, {
     statusCode: httpStatus.OK,
     success: true,
-    message: 'User deleted successfully',
+    message: 'Je account is permanent verwijderd.',
     data: result,
   });
 });

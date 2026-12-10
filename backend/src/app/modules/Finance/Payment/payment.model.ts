@@ -98,8 +98,6 @@ const organizationPaymentSchema = new Schema<IOrganizationPayment>({
     },
 }, { timestamps: true });
 
-// Optional: create index for quick lookups
-organizationPaymentSchema.index({ paymentId: 1 }, { unique: true });
 organizationPaymentSchema.index({ userId: 1 });
 organizationPaymentSchema.index({ status: 1 });
 
