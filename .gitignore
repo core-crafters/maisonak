@@ -1,0 +1,39 @@
+# ---- Credentials, keys and signing files (never commit) ----
+.env
+.env.*
+!.env.example
+!.env.Example
+*.p8
+*.p12
+*.jks
+*.keystore
+key.properties
+google-services.json
+GoogleService-Info.plist
+firebase-service-account.json
+*firebase-adminsdk*.json
+veiligr-*.json
+*.pem
+*.key
+
+# ---- Runtime data (user uploads, logs) ----
+backend/public/uploads/
+backend/logs/
+*.log
+
+# ---- Dependencies and build output ----
+node_modules/
+dist/
+.next/
+out/
+*.tsbuildinfo
+next-env.d.ts
+
+# ---- Local-only notes containing test account credentials ----
+docs/app_review_notes.md
+
+# ---- OS / editors ----
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
